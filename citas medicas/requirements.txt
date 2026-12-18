@@ -1,0 +1,5 @@
+Flask>=3.1,<4
+qrcode[pil]>=8.2,<9
+opencv-python>=4.10,<5
+pyzbar>=0.1.9,<0.2
+tzdata

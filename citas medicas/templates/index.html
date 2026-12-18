@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Citas médicas</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eef5f2; color: #173330; font: 1rem system-ui; }
+    main { width: min(92%, 680px); margin: 2rem auto; }
+    nav { display: flex; gap: 1rem; margin-bottom: 1.5rem; }
+    a { color: #126052; }
+    form, .tarjeta { padding: 1.3rem; background: white; border-radius: 12px; }
+    .tarjeta, form + form { margin-top: 1rem; }
+    label { display: block; margin-top: 0.8rem; font-weight: 600; }
+    input, select, textarea {
+      display: block; width: 100%; margin-top: .3rem; padding: .65rem;
+      border: 1px solid #a8bdb5; border-radius: 6px; font: inherit;
+    }
+    button, .descarga {
+      display: inline-block; margin-top: 1rem; padding: .65rem 1rem;
+      background: #126052; color: white; border: 0; border-radius: 6px;
+      font: inherit; text-decoration: none; cursor: pointer;
+    }
+    img { display: block; max-width: 100%; height: auto; }
+    code { overflow-wrap: anywhere; }
+    dt { margin-top: .5rem; font-weight: bold; }
+    dd { margin: 0; }
+    .error { color: #8f2d20; }
+  </style>
+</head>
+<body>
+<main>
+  <nav aria-label="Navegación principal">
+    <a href="{{ url_for('portal') }}">Reservar cita</a>
+    <a href="{{ url_for('recepcion') }}">Recepción</a>
+  </nav>
+
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+  {% if vista == "portal" %}
+    <h1>Reserva una cita médica</h1>
+
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+
+      <label for="nombre">Nombre completo</label>
+      <input id="nombre" name="nombre" maxlength="120" required value="{{ datos.nombre }}">
+
+      <label for="edad">Edad</label>
+      <input id="edad" name="edad" type="number" min="0" max="120" required
+             value="{{ edad if edad is not none else '' }}">
+
+      <label for="ci">Carnet (CI)</label>
+      <input id="ci" name="ci" maxlength="30" required value="{{ datos.ci }}">
+
+      <p>Completa el teléfono o el motivo de consulta.</p>
+      <label for="telefono">Teléfono</label>
+      <input id="telefono" name="telefono" type="tel" maxlength="40" value="{{ datos.telefono }}">
+
+      <label for="motivo">Motivo de consulta</label>
+      <textarea id="motivo" name="motivo" maxlength="250" rows="2">{{ datos.motivo }}</textarea>
+
+      <label for="medico">Especialidad y médico</label>
+      <select id="medico" name="medico_id" required>
+        <option value="">Selecciona un médico</option>
+        {% for medico in medicos %}
+          <option value="{{ medico.id }}" {% if medico.id == medico_id %}selected{% endif %}>
+            {{ medico.especialidad }} · {{ medico.nombre }}
+          </option>
+        {% endfor %}
+      </select>
+
+      <label for="horario">Horario disponible</label>
+      <select id="horario" name="horario_id" required>
+        <option value="">Selecciona un horario</option>
+        {% for turno in turnos %}
+          <option value="{{ turno.id }}" data-medico="{{ turno.medico_id }}">
+            {{ turno.inicio | fecha_local }} · {{ turno.medico }}
+          </option>
+        {% endfor %}
+      </select>
+
+      <button type="submit">Confirmar cita</button>
+    </form>
+
+    <script>
+      const medico = document.querySelector("#medico");
+      const horario = document.querySelector("#horario");
+      const turnos = Array.from(horario.querySelectorAll("[data-medico]"));
+
+      function mostrarTurnos() {
+        const disponibles = turnos.filter(turno => turno.dataset.medico === medico.value);
+        let mensaje = "Selecciona primero un médico";
+        if (medico.value) {
+          mensaje = disponibles.length ? "Selecciona un horario" : "Sin horarios libres";
+        }
+        horario.replaceChildren(new Option(mensaje, ""), ...disponibles);
+        horario.value = "";
+      }
+
+      medico.addEventListener("change", mostrarTurnos);
+      mostrarTurnos();
+    </script>
+
+  {% elif vista == "confirmacion" %}
+    <h1>Cita confirmada</h1>
+    <section class="tarjeta">
+      <p><strong>{{ cita.nombre }}</strong></p>
+      <p>{{ cita.medico }} · {{ cita.especialidad }}</p>
+      <p>{{ cita.inicio | fecha_local }}</p>
+      <p>Muestra el QR en recepción al llegar al hospital.</p>
+      <img src="{{ url_for('imagen_qr') }}" width="240" height="240"
+           alt="Código QR de la cita">
+      <a class="descarga" href="{{ url_for('imagen_qr', descargar=1) }}">Descargar QR</a>
+      <p>Código para validación manual <code>{{ codigo }}</code></p>
+    </section>
+
+  {% elif vista == "recepcion" %}
+    <h1>Recepción</h1>
+
+    {% if session.get("recepcion") %}
+      <form method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label for="codigo">Código que aparece debajo del QR</label>
+        <input id="codigo" name="codigo" maxlength="60" required autocomplete="off">
+        <button type="submit">Registrar llegada</button>
+      </form>
+
+      {% if resultado %}
+        <section class="tarjeta" aria-label="Resultado de la validación">
+          <p role="status"><strong>{{ resultado.mensaje }}</strong></p>
+          {% if resultado.cita %}
+            <dl>
+              <dt>Nombre</dt><dd>{{ resultado.cita.nombre }}</dd>
+              <dt>Edad</dt><dd>{{ resultado.cita.edad }} años</dd>
+              <dt>Carnet (CI)</dt><dd>{{ resultado.cita.ci }}</dd>
+              <dt>Cita</dt><dd>{{ resultado.cita.fecha }}</dd>
+              <dt>Médico</dt><dd>{{ resultado.cita.medico }}</dd>
+              <dt>Especialidad</dt><dd>{{ resultado.cita.especialidad }}</dd>
+            </dl>
+          {% endif %}
+        </section>
+      {% endif %}
+
+      <form method="post" action="{{ url_for('salir') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit">Cerrar sesión</button>
+      </form>
+
+    {% else %}
+      <form method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label for="clave">Clave de recepción</label>
+        <input id="clave" type="password" name="clave" required>
+        <button type="submit">Entrar</button>
+      </form>
+    {% endif %}
+  {% endif %}
+</main>
+</body>
+</html>
